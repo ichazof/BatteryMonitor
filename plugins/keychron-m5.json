@@ -1,0 +1,7 @@
+{
+  "schemaVersion": 1,
+  "id": "battery-monitor.keychron-m5",
+  "name": "Keychron M5",
+  "kind": "mouse",
+  "provider": "keychron-m5"
+}

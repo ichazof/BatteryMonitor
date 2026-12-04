@@ -1,0 +1,28 @@
+BatteryMonitor — источники протоколов и лицензии
+
+HidSharp 2.6.4
+Copyright 2010–2025 James Bellinger.
+Apache License 2.0. Текст лицензии поставляется в HidSharp-LICENSE.txt.
+https://www.nuget.org/packages/HidSharp/2.6.4
+
+Реализации обмена на C# написаны для BatteryMonitor по форматам
+HID-отчётов и результатам проверки на оборудовании. Исходный код
+перечисленных ниже проектов в сборку не включён.
+
+Keychron M5
+https://github.com/csutcliff/keychron-battery-dkms — GPL-2.0, описание обмена B3/B4.
+https://github.com/impact112/keychronctl/blob/main/docs/PROTOCOL.md — GPL-3.0,
+описание команд Keychron Launcher и USB-коллекций.
+https://launcher.keychron.com/vapi/v2/product/875876456 — каталог Keychron для 3434:D068.
+
+Razer Barracuda X (2022)
+https://github.com/notjiccu/wireless-device-battery-monitor — GPL-3.0.
+https://github.com/fuyue521/Wireless-Device-Battery-Monitor-CN/blob/main/src/drivers/razer_headset.cpp
+— справка по командам GET 21 и GET 2A.
+https://github.com/mehdibouchami/razer-barracuda-x-battery — MIT, кадры YS-Tech.
+https://github.com/HeyOkay/HaloBattery/blob/main/docs/protocols.md — MIT,
+заметки о различиях приёмников YS-Tech и Macronix.
+
+Keychron B6 Pro
+https://launcher.keychron.com/ — официальный веб-конфигуратор Keychron.
+https://github.com/Keychron/zmk/tree/keychron_bpro — MIT, открытая прошивка.

@@ -1,0 +1,50 @@
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="BatteryMonitor" Manufacturer="BatteryMonitor" Version="$(var.ProductVersion)" ProductCode="$(var.ProductCode)"
+           UpgradeCode="DB4C4931-6F96-4BE5-919A-20FD0BDCEF8C" Scope="perUser">
+    <MajorUpgrade Schedule="afterInstallInitialize"
+                  DowngradeErrorMessage="A newer version of BatteryMonitor is already installed." />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+    <Property Id="INSTALLFOLDER" Secure="yes">
+      <RegistrySearch Id="FindPreviousInstallFolder" Root="HKCU" Key="Software\BatteryMonitor\Installer"
+                      Name="InstallFolder" Type="directory" />
+    </Property>
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ApplicationDataFolder" Name="BatteryMonitor">
+        <Directory Id="INSTALLFOLDER" Name="App">
+          <Component Id="InstalledApplication" Guid="16CE7AFE-AFC4-4B46-BC6E-E03F80B507B9">
+            <File Id="BatteryMonitorExe" Source="$(var.PayloadDir)\BatteryMonitor.exe" />
+            <File Source="$(var.PayloadDir)\HidSharp-LICENSE.txt" />
+            <File Source="$(var.PayloadDir)\THIRD-PARTY-NOTICES.txt" />
+            <File Source="$(var.PayloadDir)\DotNet-Notices.txt" />
+            <RegistryValue Root="HKCU" Key="Software\BatteryMonitor\Installer" Name="Executable"
+                           Type="string" Value="[#BatteryMonitorExe]" KeyPath="yes" />
+            <RegistryValue Root="HKCU" Key="Software\BatteryMonitor\Installer" Name="InstallFolder"
+                           Type="string" Value="[INSTALLFOLDER]" />
+            <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
+            <RemoveFolder Id="RemoveEmptyApplicationDataFolder" Directory="ApplicationDataFolder" On="uninstall" />
+            <Shortcut Id="BatteryMonitorShortcut" Name="BatteryMonitor" Directory="ProgramMenuFolder"
+                      Target="[#BatteryMonitorExe]" WorkingDirectory="INSTALLFOLDER" />
+          </Component>
+        </Directory>
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder" />
+
+    <CustomAction Id="StopInstalledCopy" FileRef="BatteryMonitorExe"
+                  ExeCommand="--installer-stop" Execute="immediate" Return="check" />
+    <CustomAction Id="UninstallInstalledCopy" FileRef="BatteryMonitorExe"
+                  ExeCommand="--installer-uninstall" Execute="immediate" Return="check" />
+    <InstallExecuteSequence>
+      <Custom Action="StopInstalledCopy" Before="InstallValidate"
+              Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE)" />
+      <Custom Action="UninstallInstalledCopy" After="StopInstalledCopy"
+              Condition="Installed AND REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
+    </InstallExecuteSequence>
+
+    <Feature Id="Application" Title="BatteryMonitor">
+      <ComponentRef Id="InstalledApplication" />
+    </Feature>
+  </Package>
+</Wix>

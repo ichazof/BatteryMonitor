@@ -1,0 +1,61 @@
+{
+  "$schema": "http://adaptivecards.io/schemas/adaptive-card.json",
+  "type": "AdaptiveCard",
+  "version": "1.5",
+  "body": [
+    {
+      "type": "TextBlock",
+      "text": "Заряд устройств",
+      "weight": "Bolder",
+      "wrap": true
+    },
+    {
+      "type": "ColumnSet",
+      "$data": "${rows}",
+      "spacing": "Small",
+      "columns": [
+        {
+          "type": "Column",
+          "width": "stretch",
+          "items": [
+            {
+              "type": "TextBlock",
+              "text": "${name}",
+              "maxLines": 1
+            },
+            {
+              "type": "TextBlock",
+              "$when": "${state != ''}",
+              "text": "${state}",
+              "size": "Small",
+              "isSubtle": true,
+              "spacing": "None",
+              "maxLines": 1
+            }
+          ]
+        },
+        {
+          "type": "Column",
+          "width": "auto",
+          "verticalContentAlignment": "Center",
+          "items": [
+            {
+              "type": "TextBlock",
+              "text": "${charge}",
+              "color": "${color}",
+              "weight": "Bolder"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "type": "TextBlock",
+      "$when": "${showMessage}",
+      "text": "${message}",
+      "size": "Small",
+      "isSubtle": true,
+      "wrap": true
+    }
+  ]
+}

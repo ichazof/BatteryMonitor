@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+         xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+         xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+         xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+         xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+         IgnorableNamespaces="uap uap3 com rescap">
+  <Identity Name="BatteryMonitor.Widgets" Publisher="CN=BatteryMonitor" Version="1.0.0.0" ProcessorArchitecture="x64" />
+  <Properties>
+    <DisplayName>BatteryMonitor</DisplayName>
+    <PublisherDisplayName>BatteryMonitor</PublisherDisplayName>
+    <Logo>Public\StoreLogo.png</Logo>
+  </Properties>
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.22621.0" MaxVersionTested="10.0.28000.0" />
+    <PackageDependency Name="Microsoft.WindowsAppRuntime.2" MinVersion="2.7.0.0"
+                       Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
+  </Dependencies>
+  <Resources>
+    <Resource Language="ru-RU" />
+    <Resource Language="en-US" />
+  </Resources>
+  <Applications>
+    <Application Id="BatteryMonitorWidget" Executable="Widget\BatteryMonitor.Widget.exe" EntryPoint="Windows.FullTrustApplication">
+      <uap:VisualElements AppListEntry="none" DisplayName="BatteryMonitor" Description="Заряд беспроводных устройств"
+                         BackgroundColor="transparent" Square150x150Logo="Public\Square150x150Logo.png"
+                         Square44x44Logo="Public\Square44x44Logo.png" />
+      <Extensions>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="Widget\BatteryMonitor.Widget.exe" DisplayName="BatteryMonitor Widget">
+              <com:Class Id="3D94D19B-2096-4861-8C7B-DD599271767E" DisplayName="BatteryMonitor Widget" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+        <uap3:Extension Category="windows.appExtension">
+          <uap3:AppExtension Name="com.microsoft.windows.widgets" Id="BatteryMonitorWidget"
+                            DisplayName="BatteryMonitor" PublicFolder="Public">
+            <uap3:Properties>
+              <WidgetProvider>
+                <ProviderIcons><Icon Path="Public\StoreLogo.png" /></ProviderIcons>
+                <Activation><CreateInstance ClassId="3D94D19B-2096-4861-8C7B-DD599271767E" /></Activation>
+                <Definitions>
+                  <Definition Id="BatteryStatus" DisplayName="BatteryMonitor" Description="Заряд выбранных устройств">
+                    <Capabilities>
+                      <Capability><Size Name="small" /></Capability>
+                      <Capability><Size Name="medium" /></Capability>
+                    </Capabilities>
+                    <ThemeResources>
+                      <Icons><Icon Path="Public\Square44x44Logo.png" /></Icons>
+                      <Screenshots>
+                        <Screenshot Path="Public\BatteryCardPreview.png" DisplayAltText="Карточка заряда мыши и гарнитуры" />
+                      </Screenshots>
+                    </ThemeResources>
+                  </Definition>
+                </Definitions>
+              </WidgetProvider>
+            </uap3:Properties>
+          </uap3:AppExtension>
+        </uap3:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+  <Capabilities><rescap:Capability Name="runFullTrust" /></Capabilities>
+</Package>

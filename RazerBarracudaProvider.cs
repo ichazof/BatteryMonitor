@@ -14,12 +14,14 @@ internal sealed class RazerBarracudaProvider : IBatteryProvider
 
     public string Name => "Razer Barracuda X (2022)";
     public DeviceKind Kind => DeviceKind.Headset;
+    public string PluginProtocol => "razer-barracuda-x-2022";
+    public bool MatchesReceiver(int vendor, int product) => vendor == 0x1532 && product == 0x0550;
 
     public BatteryReading? Read(IReadOnlyList<HidDevice> devices, Action<string>? trace)
     {
         foreach (var device in devices)
         {
-            if (device.VendorID != 0x1532 || device.ProductID != 0x0550 ||
+            if (!MatchesReceiver(device.VendorID, device.ProductID) ||
                 device.GetMaxInputReportLength() != 64 || device.GetMaxOutputReportLength() != 64 ||
                 !HidReports.HasUsage(device, 0xFF000001)) continue;
             using var stream = HidReports.Open(device);

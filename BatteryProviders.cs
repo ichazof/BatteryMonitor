@@ -12,12 +12,18 @@ internal static class BatteryProviders
 {
     public static IBatteryProvider[] Create() =>
         [new KeychronM5Provider(), new RazerBarracudaProvider(), new KeychronB6ProProvider()];
+
+    public static bool SupportsPlugin(string id, string provider) =>
+        (id, provider) is ("battery-monitor.keychron-m5", "keychron-m5") or
+                          ("battery-monitor.razer-barracuda-x-2022", "razer-barracuda-x-2022");
 }
 
 internal interface IBatteryProvider
 {
     string Name { get; }
     DeviceKind Kind => DeviceKind.Generic;
+    string? PluginProtocol => null;
+    bool MatchesReceiver(int vendor, int product);
     BatteryReading? Read(IReadOnlyList<HidDevice> devices, Action<string>? trace = null);
 }
 
@@ -25,6 +31,43 @@ internal static class HidReports
 {
     public static bool HasUsage(HidDevice device, uint usage) =>
         device.GetReportDescriptor().DeviceItems.Any(item => item.Usages.GetAllValues().Contains(usage));
+
+
+    public static BatteryReading? ReadStandardBattery(HidDevice device)
+    {
+        const uint batteryStrength = 0x00060020;
+        const uint relativeCharge = 0x00850064;
+        const uint chargingStatus = 0x00850044;
+        int length = device.GetMaxFeatureReportLength();
+        if (length is <= 0 or > 512) return null;
+        var reports = device.GetReportDescriptor().FeatureReports.Where(report =>
+            report.Length <= length && report.GetAllUsages().Any(usage => usage is batteryStrength or relativeCharge));
+        foreach (var report in reports)
+        {
+            var bytes = new byte[length];
+            bytes[0] = report.ReportID;
+            using var stream = Open(device);
+            stream.GetFeature(bytes);
+            if (bytes[0] != report.ReportID) continue;
+            int? percentage = null;
+            bool? charging = null;
+            report.Read(bytes, 0, value =>
+            {
+                var item = value.DataItem;
+                if (!value.IsValid || value.IsNull || item.IsConstant || !item.IsVariable || !item.IsAbsolute) return;
+                int raw = value.GetLogicalValue();
+                if (raw < item.LogicalMinimum || raw > item.LogicalMaximum) return;
+                var usages = value.Usages;
+                if (usages.Contains(relativeCharge) && raw is >= 0 and <= 100) percentage = raw;
+                else if (usages.Contains(batteryStrength) && item.LogicalMaximum > item.LogicalMinimum)
+                    percentage = (int)Math.Round(100.0 * ((long)raw - item.LogicalMinimum) /
+                        ((long)item.LogicalMaximum - item.LogicalMinimum));
+                else if (usages.Contains(chargingStatus) && raw is 0 or 1) charging = raw == 1;
+            });
+            if (percentage is int percent) return new(percent, charging);
+        }
+        return null;
+    }
 
     public static HidStream Open(HidDevice device)
     {
@@ -67,12 +110,14 @@ internal sealed class KeychronM5Provider : IBatteryProvider
 {
     public string Name => "Keychron M5";
     public DeviceKind Kind => DeviceKind.Mouse;
+    public string PluginProtocol => "keychron-m5";
+    public bool MatchesReceiver(int vendor, int product) => vendor == 0x3434 && product is (0xD026 or 0xD028);
 
     public BatteryReading? Read(IReadOnlyList<HidDevice> devices, Action<string>? trace)
     {
         foreach (var device in devices)
         {
-            if (device.VendorID != 0x3434 || device.ProductID is not (0xD026 or 0xD028) ||
+            if (!MatchesReceiver(device.VendorID, device.ProductID) ||
                 device.GetMaxOutputReportLength() != 64 || device.GetMaxInputReportLength() != 64 ||
                 !HidReports.HasUsage(device, 0xFFC10001)) continue;
             using var stream = HidReports.Open(device);
@@ -105,6 +150,7 @@ internal sealed class KeychronB6ProProvider : IBatteryProvider
 {
     public string Name => "Keychron B6 Pro (B6P-K13)";
     public DeviceKind Kind => DeviceKind.Keyboard;
+    public bool MatchesReceiver(int vendor, int product) => vendor == 0x3434 && product == 0xD027;
 
     public BatteryReading? Read(IReadOnlyList<HidDevice> devices, Action<string>? trace)
     {
@@ -112,7 +158,7 @@ internal sealed class KeychronB6ProProvider : IBatteryProvider
         if (trace is null) return null;
         foreach (var device in devices)
         {
-            if (device.VendorID != 0x3434 || device.ProductID != 0xD027 ||
+            if (!MatchesReceiver(device.VendorID, device.ProductID) ||
                 device.GetMaxInputReportLength() != 33 || device.GetMaxOutputReportLength() != 33 ||
                 !HidReports.HasUsage(device, 0xFF600061)) continue;
             using var stream = HidReports.Open(device);

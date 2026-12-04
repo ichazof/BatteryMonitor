@@ -1,7 +1,8 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="BatteryMonitor" Manufacturer="BatteryMonitor" Version="$(var.ProductVersion)" ProductCode="$(var.ProductCode)"
            UpgradeCode="DB4C4931-6F96-4BE5-919A-20FD0BDCEF8C" Scope="perUser">
-    <MajorUpgrade Schedule="afterInstallInitialize"
+    <!-- Keep the shared component in place so the cached legacy MSI calls the updated EXE during removal. -->
+    <MajorUpgrade Schedule="afterInstallExecute"
                   DowngradeErrorMessage="A newer version of BatteryMonitor is already installed." />
     <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
     <Property Id="INSTALLFOLDER" Secure="yes">
@@ -33,12 +34,12 @@
     <StandardDirectory Id="ProgramMenuFolder" />
 
     <CustomAction Id="StopInstalledCopy" FileRef="BatteryMonitorExe"
-                  ExeCommand="--installer-stop" Execute="immediate" Return="check" />
+                  ExeCommand="--installer-stop" Execute="immediate" Return="ignore" />
     <CustomAction Id="UninstallInstalledCopy" FileRef="BatteryMonitorExe"
-                  ExeCommand="--installer-uninstall" Execute="immediate" Return="check" />
+                  ExeCommand="--installer-uninstall" Execute="immediate" Return="ignore" />
     <InstallExecuteSequence>
       <Custom Action="StopInstalledCopy" Before="InstallValidate"
-              Condition="Installed AND (REINSTALL OR UPGRADINGPRODUCTCODE)" />
+              Condition="WIX_UPGRADE_DETECTED OR (Installed AND REINSTALL AND NOT UPGRADINGPRODUCTCODE)" />
       <Custom Action="UninstallInstalledCopy" After="StopInstalledCopy"
               Condition="Installed AND REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>

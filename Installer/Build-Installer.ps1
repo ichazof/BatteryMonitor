@@ -1,8 +1,11 @@
+param([string]$ReleaseDirectory)
+
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $root 'BatteryMonitor.csproj'
 $installer = Join-Path $PSScriptRoot 'BatteryMonitor.Installer.wixproj'
-$release = Join-Path $root 'artifacts\release'
+$release = if ($ReleaseDirectory) { [IO.Path]::GetFullPath($ReleaseDirectory) }
+else { Join-Path $root 'artifacts\release' }
 $portable = Join-Path $release 'Portable'
 $payload = Join-Path $root 'artifacts\installer-payload'
 $msiOutput = Join-Path $root 'artifacts\installer-output'

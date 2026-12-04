@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "plugins": [
+    {
+      "id": "battery-monitor.keychron-m5",
+      "name": "Keychron M5",
+      "description": "Заряд и состояние зарядки через штатный приёмник и Link-KM.",
+      "file": "keychron-m5.json",
+      "included": true
+    },
+    {
+      "id": "battery-monitor.razer-barracuda-x-2022",
+      "name": "Razer Barracuda X (2022)",
+      "description": "Заряд и состояние зарядного кабеля через USB-приёмник 1532:0550.",
+      "file": "razer-barracuda-x-2022.json",
+      "included": true
+    }
+  ]
+}

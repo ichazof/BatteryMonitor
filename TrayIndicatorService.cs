@@ -31,25 +31,28 @@ internal sealed class TrayIndicatorService : IDisposable
 
     public void Update(IEnumerable<DeviceStatus> statuses)
     {
-        foreach (var status in statuses)
+        var available = statuses.Where(status => status.Reading is not null).ToArray();
+        var active = available.Select(status => status.Id).ToHashSet();
+        foreach (string id in indicators.Keys.Where(id => !active.Contains(id)).ToArray())
         {
-            if (status.Reading is not { } reading)
-            {
-                chargingDevices.Remove(status.Name);
-                if (indicators.Remove(status.Name, out var missing)) missing.Dispose();
-                continue;
-            }
+            chargingDevices.Remove(id);
+            if (indicators.Remove(id, out var missing)) missing.Dispose();
+        }
 
-            if (!indicators.TryGetValue(status.Name, out var indicator))
+        foreach (var status in available)
+        {
+            var reading = status.Reading!;
+
+            if (!indicators.TryGetValue(status.Id, out var indicator))
             {
                 indicator = new Indicator(menu, status.Kind);
-                indicators.Add(status.Name, indicator);
+                indicators.Add(status.Id, indicator);
             }
             indicator.Update(status.Name, reading);
 
-            if (ShouldNotifyLow(status.Name, reading.Percent))
+            if (ShouldNotifyLow(status.Id, reading.Percent))
                 indicator.NotifyLow(status.Name, reading.Percent);
-            if (ShouldNotifyCharged(status.Name, reading))
+            if (ShouldNotifyCharged(status.Id, reading))
                 indicator.NotifyCharged(status.Name);
         }
 
@@ -95,7 +98,8 @@ internal sealed class TrayIndicatorService : IDisposable
             image?.Dispose();
             image = next;
             string charging = reading.Charging == true && reading.Percent < 100 ? " · зарядка" : "";
-            icon.Text = $"{name} — {reading.Percent}%{charging}";
+            string title = name.Length <= 80 ? name : string.Concat(name.AsSpan(0, char.IsHighSurrogate(name[79]) ? 79 : 80), "…");
+            icon.Text = $"{title} — {reading.Percent}%{charging}";
             icon.Visible = true;
             shown = reading;
         }

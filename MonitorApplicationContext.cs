@@ -13,11 +13,12 @@ internal sealed class MonitorApplicationContext : ApplicationContext
     private readonly RegisteredWaitHandle shutdownRegistration;
     private SettingsDialog? openSettings;
     private readonly WidgetPublisher widget = new();
-    private DeviceStatus[] statuses = [];
+    private MonitorSnapshot snapshot = new([], "Сканирование устройств…");
     private MonitorPreferences preferences;
     private bool polling;
     private bool refreshPending;
     private bool exiting;
+    private bool disposed;
 
     public MonitorApplicationContext(BatteryMonitorService monitor, EventWaitHandle shutdown)
     {
@@ -75,13 +76,19 @@ internal sealed class MonitorApplicationContext : ApplicationContext
         try
         {
             var cancellation = stop.Token;
-            statuses = await Task.Run(() => monitor.Read(cancellation), cancellation);
-            if (!exiting) UpdateIndicators();
+            openSettings?.SetScanning(true);
+            snapshot = await Task.Run(() => monitor.ScanAsync(cancellation), cancellation);
+            if (!exiting)
+            {
+                UpdateIndicators();
+                openSettings?.ShowSnapshot(snapshot);
+            }
         }
         catch (OperationCanceledException) when (exiting) { }
         finally
         {
             polling = false;
+            openSettings?.SetScanning(false);
             if (exiting)
                 base.ExitThreadCore();
             else if (refreshPending)
@@ -97,7 +104,7 @@ internal sealed class MonitorApplicationContext : ApplicationContext
     private void ShowSettings()
     {
         if (exiting || openSettings is not null) return;
-        using var dialog = new SettingsDialog(preferences, monitor.DeviceNames, statuses);
+        using var dialog = new SettingsDialog(preferences, snapshot, monitor.Plugins, RequestRefresh, polling);
         openSettings = dialog;
         DialogResult result;
         try { result = dialog.ShowDialog(); }
@@ -111,12 +118,9 @@ internal sealed class MonitorApplicationContext : ApplicationContext
 
     private void UpdateIndicators()
     {
-        var visible = statuses.Select(status => preferences.HiddenDevices.Contains(status.Name)
-            ? status with { Reading = null }
-            : status);
-        tray.Update(visible);
-        var selected = statuses.Where(status => !preferences.HiddenDevices.Contains(status.Name)).ToArray();
-        widget.Publish(selected.Select(status =>
+        var selected = snapshot.Devices.Where(status => !preferences.HiddenDevices.Contains(status.Id)).ToArray();
+        tray.Update(selected);
+        widget.Publish(selected.Where(status => status.Reading is not null || status.KnownModel).Select(status =>
             new WidgetDevice(status.Name, status.Reading?.Percent, status.Reading?.Charging)).ToArray());
     }
 
@@ -133,8 +137,9 @@ internal sealed class MonitorApplicationContext : ApplicationContext
 
     protected override void Dispose(bool disposing)
     {
-        if (disposing)
+        if (disposing && !disposed)
         {
+            disposed = true;
             shutdownRegistration.Unregister(null);
             monitor.DevicesChanged -= OnDevicesChanged;
             pollTimer.Dispose();

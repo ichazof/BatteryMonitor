@@ -76,54 +76,66 @@ internal sealed class SettingsDialog : Form
 {
     private readonly NumericUpDown interval;
     private readonly CheckBox startup;
-    private readonly CheckedListBox deviceList;
-    private readonly string[] deviceNames;
+    private readonly ListView devices = new()
+    {
+        View = View.Details, CheckBoxes = true, FullRowSelect = true,
+        Dock = DockStyle.Fill, AccessibleName = "Обнаруженные устройства"
+    };
+    private readonly Button scan = new() { Text = "Сканировать", AutoSize = true };
+    private readonly Label summary = new() { AutoSize = true, Anchor = AnchorStyles.Left };
+    private readonly HashSet<string> hidden;
+    private string scanMessage = "";
+    private bool rebuilding;
+    private PluginDialog? openPlugins;
+
     public MonitorPreferences Preferences { get; private set; }
 
-    public SettingsDialog(MonitorPreferences preferences, IEnumerable<string> names, IEnumerable<DeviceStatus> statuses)
+    public SettingsDialog(MonitorPreferences preferences, MonitorSnapshot snapshot, DevicePluginStore plugins,
+        Action refresh, bool scanning)
     {
         Preferences = preferences;
-        deviceNames = names.ToArray();
+        hidden = new HashSet<string>(preferences.HiddenDevices);
         Text = "BatteryMonitor — устройства и настройки";
-        FormBorderStyle = FormBorderStyle.FixedDialog;
         StartPosition = FormStartPosition.CenterScreen;
         AutoScaleMode = AutoScaleMode.Dpi;
-        MinimizeBox = MaximizeBox = false;
-        ShowInTaskbar = true;
-        AutoSize = true;
-        AutoSizeMode = AutoSizeMode.GrowAndShrink;
+        MinimizeBox = false;
+        MinimumSize = new Size(660, 350);
+        ClientSize = new Size(790, 470);
 
         interval = new NumericUpDown { Minimum = 10, Maximum = 3600, Value = preferences.IntervalSeconds, Width = 90 };
-        startup = new CheckBox { Text = "Запускать при входе в Windows", AutoSize = true };
+        startup = new CheckBox { Text = "Запускать при входе в Windows", AutoSize = true, Margin = new Padding(18, 5, 3, 0) };
         try { startup.Checked = AppSettings.StartsWithWindows(); }
         catch (Exception ex) when (IsSettingsError(ex)) { startup.Enabled = false; }
 
-        var layout = new TableLayoutPanel
+        var settings = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill, WrapContents = false };
+        settings.Controls.AddRange([
+            new Label { Text = "Интервал обновления, с", AutoSize = true, Margin = new Padding(3, 6, 6, 0) },
+            interval, startup]);
+
+        devices.Columns.Add("Устройство", 265);
+        devices.Columns.Add("Подключение", 115);
+        devices.Columns.Add("VID:PID", 85);
+        devices.Columns.Add("Заряд", 130);
+        devices.Columns.Add("Источник", 150);
+        devices.ItemChecked += (_, e) =>
         {
-            AutoSize = true, AutoSizeMode = AutoSizeMode.GrowAndShrink,
-            ColumnCount = 2, Dock = DockStyle.Fill, Padding = new Padding(12)
+            if (rebuilding || e.Item.Tag is not string id) return;
+            if (e.Item.Checked) hidden.Remove(id);
+            else hidden.Add(id);
         };
-        layout.Controls.Add(new Label { Text = "Интервал обновления, с", AutoSize = true, Anchor = AnchorStyles.Left }, 0, 0);
-        layout.Controls.Add(interval, 1, 0);
-        AddWide(startup);
-        AddWide(new Label { Text = "Устройства для отображения", AutoSize = true });
-        deviceList = new CheckedListBox
+
+        scan.Click += (_, _) => refresh();
+        var manage = new Button { Text = "Плагины…", AutoSize = true };
+        manage.Click += (_, _) =>
         {
-            CheckOnClick = true,
-            AccessibleName = "Устройства для отображения",
-            Width = 290,
-            Height = 96,
-            IntegralHeight = false,
-            Dock = DockStyle.Fill
+            using var dialog = new PluginDialog(plugins, refresh);
+            openPlugins = dialog;
+            try { dialog.ShowDialog(this); }
+            finally { openPlugins = null; }
         };
-        var readings = statuses.ToDictionary(status => status.Name, status => status.Reading);
-        foreach (var name in deviceNames)
-        {
-            string value = readings.GetValueOrDefault(name) is { } reading ? $"{reading.Percent}%" : "нет показаний";
-            deviceList.Items.Add($"{name} — {value}", !preferences.HiddenDevices.Contains(name));
-        }
-        AddWide(deviceList);
-        var copyHid = new Button { Text = "Скопировать HID-диагностику", AutoSize = true };
+        FormClosing += (_, _) => openPlugins?.Close();
+
+        var copyHid = new Button { Text = "Копировать HID-диагностику", AutoSize = true };
         copyHid.Click += async (_, _) =>
         {
             copyHid.Enabled = false;
@@ -132,7 +144,7 @@ internal sealed class SettingsDialog : Form
                 string report = await Task.Run(Diagnostics.DescribeHid);
                 if (IsDisposed) return;
                 Clipboard.SetText(report);
-                copyHid.Text = "HID-диагностика скопирована";
+                copyHid.Text = "Диагностика скопирована";
             }
             catch (Exception ex) when (BatteryMonitorService.IsDeviceError(ex) ||
                 ex is System.Runtime.InteropServices.ExternalException)
@@ -144,30 +156,79 @@ internal sealed class SettingsDialog : Form
                 if (!IsDisposed) copyHid.Enabled = true;
             }
         };
-        AddWide(copyHid);
+        var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
+        actions.Controls.AddRange([scan, manage, copyHid]);
         var save = new Button { Text = "Сохранить", AutoSize = true };
         var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
         save.Click += (_, _) => Save();
         var buttons = new FlowLayoutPanel { AutoSize = true, FlowDirection = FlowDirection.RightToLeft, Dock = DockStyle.Fill };
         buttons.Controls.AddRange([cancel, save]);
-        AddWide(buttons);
+
+        var layout = new TableLayoutPanel { ColumnCount = 1, RowCount = 5, Padding = new Padding(12), Dock = DockStyle.Fill };
+        layout.ColumnStyles.Add(new(SizeType.Percent, 100));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.Percent, 100));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.RowStyles.Add(new(SizeType.AutoSize));
+        layout.Controls.Add(settings, 0, 0);
+        layout.Controls.Add(actions, 0, 1);
+        layout.Controls.Add(devices, 0, 2);
+        layout.Controls.Add(summary, 0, 3);
+        layout.Controls.Add(buttons, 0, 4);
         AcceptButton = save;
         CancelButton = cancel;
         Controls.Add(layout);
 
-        void AddWide(Control control)
+        ShowSnapshot(snapshot);
+        SetScanning(scanning);
+    }
+
+    public void ShowSnapshot(MonitorSnapshot snapshot)
+    {
+        scanMessage = snapshot.ScanMessage;
+        string? selected = devices.SelectedItems.Count == 0 ? null : devices.SelectedItems[0].Tag as string;
+        rebuilding = true;
+        devices.BeginUpdate();
+        try
         {
-            layout.Controls.Add(control);
-            layout.SetColumnSpan(control, 2);
+            devices.Items.Clear();
+            foreach (var device in snapshot.Devices)
+            {
+                string value = device.Reading is { } reading
+                    ? $"{reading.Percent}%" + (reading is { Charging: true, Percent: < 100 } ? " · зарядка" : "")
+                    : device.Connected ? "Нет данных" : "Отключено";
+                var item = new ListViewItem([device.Name, device.Connection, device.Details, value, device.Source])
+                {
+                    Tag = device.Id,
+                    Checked = !hidden.Contains(device.Id),
+                    ToolTipText = device.Error ?? ""
+                };
+                devices.Items.Add(item);
+                item.Selected = device.Id == selected;
+            }
         }
+        finally
+        {
+            devices.EndUpdate();
+            rebuilding = false;
+        }
+        devices.ShowItemToolTips = true;
+        SetScanning(false);
+    }
+
+    public void SetScanning(bool scanning)
+    {
+        scan.Enabled = !scanning;
+        summary.Text = scanning ? "Сканирование устройств…" : scanMessage.Length != 0 ? scanMessage :
+            $"В списке {devices.Items.Count}. Отметьте устройства, заряд которых хотите видеть в трее.";
     }
 
     private void Save()
     {
         try
         {
-            var hidden = deviceNames.Where((_, index) => !deviceList.GetItemChecked(index)).ToArray();
-            var updated = new MonitorPreferences((int)interval.Value, hidden);
+            var updated = new MonitorPreferences((int)interval.Value, hidden.Order(StringComparer.Ordinal).ToArray());
             AppSettings.Save(updated);
             if (startup.Enabled) AppSettings.SetStartup(startup.Checked);
             Preferences = updated;

@@ -6,7 +6,7 @@ BatteryMonitor показывает заряд беспроводных устр
 
 Откройте `BatteryMonitor-x64.msi` из [GitHub Releases](https://github.com/ichazof/BatteryMonitor/releases/latest) или из папки локальной сборки `artifacts/release` и нажмите **«Запустить»** на последнем экране. Приложение также доступно из меню «Пуск». Установка предназначена для текущего пользователя и включает .NET Runtime. Файлы приложения находятся в `%LOCALAPPDATA%\BatteryMonitor\App`. Для удаления откройте **Параметры → Приложения → Установленные приложения**.
 
-Для запуска без установки распакуйте `BatteryMonitor-portable-x64.zip` из GitHub Releases и откройте `BatteryMonitor.exe`. Портативной сборке нужен .NET 10 Desktop Runtime x64. При повторном запуске прежняя копия завершает опрос перед передачей управления новой. При переходе с версии 1.0 один раз завершите её через меню трея.
+Для запуска без установки [скачайте BatteryMonitor.exe](https://github.com/ichazof/BatteryMonitor/releases/latest/download/BatteryMonitor.exe) или распакуйте [портативный ZIP с лицензиями](https://github.com/ichazof/BatteryMonitor/releases/latest/download/BatteryMonitor-portable-x64.zip). Портативной сборке нужен .NET 10 Desktop Runtime x64. При повторном запуске прежняя копия завершает опрос перед передачей управления новой. При переходе с версии 1.0 один раз завершите её через меню трея.
 
 ## Обновление
 

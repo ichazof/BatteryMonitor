@@ -59,3 +59,7 @@ finally {
     if (Test-Path -LiteralPath $archiveTemporary) { Remove-Item -LiteralPath $archiveTemporary -Force }
 }
 Write-Output $portableArchive
+
+$downloadExe = Join-Path $release 'BatteryMonitor.exe'
+Copy-Item -LiteralPath (Join-Path $portable 'BatteryMonitor.exe') -Destination $downloadExe -Force
+Write-Output $downloadExe

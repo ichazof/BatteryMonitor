@@ -10,14 +10,16 @@ internal sealed class TrayIndicatorService : IDisposable
     private readonly Icon idleIcon = Render(DeviceKind.Generic, null);
     private readonly ContextMenuStrip menu = new();
     private readonly NotifyIcon fallback;
+    private readonly ToolStripItem updateItem;
     private readonly Dictionary<string, Indicator> indicators = [];
     private readonly HashSet<string> notified = [];
     private readonly HashSet<string> chargingDevices = [];
 
-    public TrayIndicatorService(Action refresh, Action settings, Action exit)
+    public TrayIndicatorService(Action refresh, Action settings, Action updates, Action exit)
     {
         menu.Items.Add("Обновить заряд", null, (_, _) => refresh());
         menu.Items.Add("Устройства и настройки…", null, (_, _) => settings());
+        updateItem = menu.Items.Add("Проверить обновления…", null, (_, _) => updates());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => exit());
         fallback = new NotifyIcon
@@ -60,6 +62,19 @@ internal sealed class TrayIndicatorService : IDisposable
         fallback.Visible = indicators.Count == 0;
     }
 
+    public void SetUpdateMenu(string text, bool enabled)
+    {
+        updateItem.Text = text;
+        updateItem.Enabled = enabled;
+    }
+
+    public void NotifyUpdate(Version version)
+    {
+        var icon = indicators.Values.FirstOrDefault()?.NotificationIcon ?? fallback;
+        icon.ShowBalloonTip(4500, "BatteryMonitor", $"Доступна версия {version}. Установка — через меню значка в трее.",
+            ToolTipIcon.Info);
+    }
+
     private bool ShouldNotifyLow(string name, int percent)
     {
         if (percent < LowBatteryThreshold) return notified.Add(name);
@@ -87,6 +102,7 @@ internal sealed class TrayIndicatorService : IDisposable
     private sealed class Indicator(ContextMenuStrip menu, DeviceKind kind) : IDisposable
     {
         private readonly NotifyIcon icon = new() { ContextMenuStrip = menu };
+        public NotifyIcon NotificationIcon => icon;
         private BatteryReading? shown;
         private Icon? image;
 

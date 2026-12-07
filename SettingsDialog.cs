@@ -43,11 +43,15 @@ internal static class AppSettings
             key.DeleteValue(AppName, throwOnMissingValue: false);
     }
 
-    public static void MigrateEnabledStartupToInstalledCopy()
+    public static bool IsInstalledCopy(string executable)
     {
         using var installed = Registry.CurrentUser.OpenSubKey(@"Software\BatteryMonitor\Installer");
-        if (!string.Equals(installed?.GetValue("Executable") as string, Application.ExecutablePath,
-                StringComparison.OrdinalIgnoreCase)) return;
+        return string.Equals(installed?.GetValue("Executable") as string, executable, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static void MigrateEnabledStartupToInstalledCopy()
+    {
+        if (!IsInstalledCopy(Application.ExecutablePath)) return;
 
         using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
         if (run?.GetValue(AppName) is string existing &&

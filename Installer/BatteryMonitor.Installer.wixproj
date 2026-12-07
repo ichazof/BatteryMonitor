@@ -6,4 +6,7 @@
     <OutputName>BatteryMonitor-x64</OutputName>
     <DefineConstants>PayloadDir=$(PayloadDir);ProductVersion=$(ProductVersion);ProductCode=$(ProductCode)</DefineConstants>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="WixToolset.UI.wixext" Version="6.0.2" />
+  </ItemGroup>
 </Project>

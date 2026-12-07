@@ -46,3 +46,16 @@ if ($LASTEXITCODE -ne 0) { throw 'MSI build failed.' }
 $msi = Get-Item -LiteralPath (Join-Path $msiOutput 'BatteryMonitor-x64.msi')
 Copy-Item -LiteralPath $msi.FullName -Destination $release -Force
 Write-Output (Join-Path $release $msi.Name)
+
+$portableArchive = Join-Path $release 'BatteryMonitor-portable-x64.zip'
+$archiveTemporary = Join-Path $release ('battery-monitor-' + [Guid]::NewGuid().ToString('N') + '.zip')
+try {
+    $portableFiles = @('BatteryMonitor.exe', 'HidSharp-LICENSE.txt', 'THIRD-PARTY-NOTICES.txt') |
+        ForEach-Object { Join-Path $portable $_ }
+    Compress-Archive -LiteralPath $portableFiles -DestinationPath $archiveTemporary -CompressionLevel Optimal
+    Move-Item -LiteralPath $archiveTemporary -Destination $portableArchive -Force
+}
+finally {
+    if (Test-Path -LiteralPath $archiveTemporary) { Remove-Item -LiteralPath $archiveTemporary -Force }
+}
+Write-Output $portableArchive

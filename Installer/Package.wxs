@@ -1,6 +1,6 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
   <Package Name="BatteryMonitor" Manufacturer="BatteryMonitor" Version="$(var.ProductVersion)" ProductCode="$(var.ProductCode)"
-           UpgradeCode="DB4C4931-6F96-4BE5-919A-20FD0BDCEF8C" Scope="perUser">
+           Codepage="1251" UpgradeCode="DB4C4931-6F96-4BE5-919A-20FD0BDCEF8C" Scope="perUser">
     <!-- Keep the shared component in place so the cached legacy MSI calls the updated EXE during removal. -->
     <MajorUpgrade Schedule="afterInstallExecute"
                   DowngradeErrorMessage="A newer version of BatteryMonitor is already installed." />
@@ -43,6 +43,8 @@
       <Custom Action="UninstallInstalledCopy" After="StopInstalledCopy"
               Condition="Installed AND REMOVE = &quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE" />
     </InstallExecuteSequence>
+
+    <UIRef Id="BatteryMonitorSetup" />
 
     <Feature Id="Application" Title="BatteryMonitor">
       <ComponentRef Id="InstalledApplication" />

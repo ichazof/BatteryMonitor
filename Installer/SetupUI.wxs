@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Fragment>
+    <UIRef Id="WixUI_Common" />
+    <CustomAction Id="LaunchBatteryMonitor" FileRef="BatteryMonitorExe"
+                  ExeCommand="" Execute="immediate" Return="asyncNoWait" />
+    <UI Id="BatteryMonitorSetup">
+      <TextStyle Id="SetupFont" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="SetupHeading" FaceName="Segoe UI" Size="14" Bold="yes" />
+      <TextStyle Id="WixUI_Font_Normal" FaceName="Segoe UI" Size="9" />
+      <TextStyle Id="WixUI_Font_Bigger" FaceName="Segoe UI" Size="12" />
+      <TextStyle Id="WixUI_Font_Title" FaceName="Segoe UI" Size="9" Bold="yes" />
+      <Property Id="DefaultUIFont" Value="SetupFont" />
+      <DialogRef Id="ErrorDlg" />
+      <DialogRef Id="FatalError" />
+      <DialogRef Id="UserExit" />
+      <DialogRef Id="FilesInUse" />
+      <DialogRef Id="MsiRMFilesInUse" />
+      <Property Id="ARPNOMODIFY" Value="1" />
+
+      <Dialog Id="SetupWelcome" Width="330" Height="155" Title="[ProductName] — установка" NoMinimize="yes">
+        <Control Id="Heading" Type="Text" X="16" Y="15" Width="298" Height="22"
+                 Text="{\SetupHeading}BatteryMonitor [ProductVersion]" />
+        <Control Id="InstallText" Type="Text" X="16" Y="48" Width="298" Height="46"
+                 Text="Мастер установит BatteryMonitor для текущего пользователя Windows."
+                 HideCondition="Installed" />
+        <Control Id="RepairText" Type="Text" X="16" Y="48" Width="298" Height="46"
+                 Text="Эта версия уже установлена. Вы можете запустить BatteryMonitor или восстановить файлы программы."
+                 HideCondition="NOT Installed" />
+        <Control Id="Install" Type="PushButton" X="144" Y="121" Width="90" Height="20"
+                 Text="Установить" Default="yes" HideCondition="Installed">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+        <Control Id="Repair" Type="PushButton" X="16" Y="121" Width="100" Height="20"
+                 Text="Восстановить" HideCondition="NOT Installed">
+          <Publish Property="REINSTALL" Value="ALL" Order="1" />
+          <Publish Property="REINSTALLMODE" Value="omus" Order="2" />
+          <Publish Event="EndDialog" Value="Return" Order="3" />
+        </Control>
+        <Control Id="OpenInstalled" Type="PushButton" X="144" Y="121" Width="90" Height="20"
+                 Text="Запустить" HideCondition="NOT Installed">
+          <Publish Event="DoAction" Value="LaunchBatteryMonitor" Order="1" />
+          <Publish Event="EndDialog" Value="Exit" Order="2" />
+        </Control>
+        <Control Id="Cancel" Type="PushButton" X="242" Y="121" Width="72" Height="20"
+                 Text="Отмена" Cancel="yes">
+          <Publish Event="EndDialog" Value="Exit" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="SetupProgress" Width="330" Height="105" Title="[ProductName] — установка"
+              Modeless="yes" NoMinimize="yes">
+        <Control Id="Heading" Type="Text" X="16" Y="19" Width="298" Height="23" TabSkip="no"
+                 Text="{\SetupHeading}BatteryMonitor" />
+        <Control Id="ProgressBar" Type="ProgressBar" X="16" Y="55" Width="298" Height="14"
+                 ProgressBlocks="yes" Text="Ход установки">
+          <Subscribe Event="SetProgress" Attribute="Progress" />
+        </Control>
+      </Dialog>
+
+      <Dialog Id="SetupComplete" Width="330" Height="155" Title="[ProductName] — готово" NoMinimize="yes">
+        <Control Id="Heading" Type="Text" X="16" Y="15" Width="298" Height="22"
+                 Text="{\SetupHeading}Установка завершена" />
+        <Control Id="Description" Type="Text" X="16" Y="48" Width="298" Height="42"
+                 Text="После запуска значок BatteryMonitor появится в области уведомлений рядом с часами." />
+        <Control Id="Launch" Type="PushButton" X="130" Y="121" Width="104" Height="20"
+                 Text="Запустить" Default="yes" HideCondition="ACTION = &quot;ADMIN&quot;">
+          <Publish Event="DoAction" Value="LaunchBatteryMonitor" Order="1" />
+          <Publish Event="EndDialog" Value="Return" Order="2" />
+        </Control>
+        <Control Id="Close" Type="PushButton" X="242" Y="121" Width="72" Height="20"
+                 Text="Закрыть" Cancel="yes">
+          <Publish Event="EndDialog" Value="Return" />
+        </Control>
+      </Dialog>
+
+      <InstallUISequence>
+        <Show Dialog="SetupWelcome" After="CostFinalize" Condition="REMOVE &lt;&gt; &quot;ALL&quot; AND NOT REINSTALL" />
+        <Show Dialog="SetupProgress" Before="ExecuteAction" Condition="REMOVE &lt;&gt; &quot;ALL&quot;" />
+        <Show Dialog="SetupComplete" OnExit="success" Condition="REMOVE &lt;&gt; &quot;ALL&quot;" />
+      </InstallUISequence>
+      <AdminUISequence>
+        <Show Dialog="SetupComplete" OnExit="success" />
+      </AdminUISequence>
+    </UI>
+  </Fragment>
+</Wix>

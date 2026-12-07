@@ -12,6 +12,7 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--apply-update"]) return AppUpdateInstaller.Apply();
         if (args is ["--installer-stop"]) return RunInstallerCommand(removeStartup: false);
         if (args is ["--installer-uninstall"]) return RunInstallerCommand(removeStartup: true);
 
@@ -58,6 +59,7 @@ internal static class Program
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
             using var shutdown = InstanceHandoff.CreateShutdownEvent();
             ApplicationConfiguration.Initialize();
+            _ = Task.Run(AppUpdateInstaller.CleanOldFiles);
             using var context = new MonitorApplicationContext(monitor, shutdown);
             Application.Run(context);
             return 0;

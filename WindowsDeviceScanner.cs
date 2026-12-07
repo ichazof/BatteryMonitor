@@ -80,9 +80,7 @@ internal static class WindowsDeviceScanner
         try
         {
             var token = deadline.Token;
-            using var device = entry.LeId is { } id
-                ? await BluetoothLEDevice.FromIdAsync(id).AsTask(token).ConfigureAwait(false)
-                : await BluetoothLEDevice.FromBluetoothAddressAsync(entry.LeAddress!.Value).AsTask(token).ConfigureAwait(false);
+            using var device = await OpenGattDeviceAsync(entry, token).ConfigureAwait(false);
             if (device?.ConnectionStatus != BluetoothConnectionStatus.Connected) return null;
             var result = await device.GetGattServicesForUuidAsync(serviceUuid, BluetoothCacheMode.Cached)
                 .AsTask(token).ConfigureAwait(false);
@@ -114,6 +112,62 @@ internal static class WindowsDeviceScanner
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested) { }
         catch (Exception ex) when (IsWindowsDeviceError(ex)) { }
+        return null;
+    }
+
+    public static async Task<string[]> DescribeGattAsync(BluetoothDeviceEntry entry, CancellationToken cancellation)
+    {
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
+        deadline.CancelAfter(TimeSpan.FromSeconds(6));
+        var lines = new List<string>();
+        try
+        {
+            var token = deadline.Token;
+            using var device = await OpenGattDeviceAsync(entry, token).ConfigureAwait(false);
+            if (device?.ConnectionStatus != BluetoothConnectionStatus.Connected)
+                return ["Нет доступа к подключённому устройству Bluetooth LE."];
+
+            var result = await device.GetGattServicesAsync(BluetoothCacheMode.Cached).AsTask(token).ConfigureAwait(false);
+            try
+            {
+                if (result.Status != GattCommunicationStatus.Success)
+                    return ["Windows не вернула список сервисов GATT."];
+
+                foreach (var service in result.Services.Take(12))
+                {
+                    var characteristics = await service.GetCharacteristicsAsync(BluetoothCacheMode.Cached)
+                        .AsTask(token).ConfigureAwait(false);
+                    string entries = characteristics.Status == GattCommunicationStatus.Success
+                        ? string.Join(", ", characteristics.Characteristics
+                            .Where(c => c.CharacteristicProperties.HasFlag(GattCharacteristicProperties.Read))
+                            .Select(c => c.Uuid).Distinct().Take(8))
+                        : "характеристики недоступны";
+                    lines.Add($"{service.Uuid} · {(entries.Length == 0 ? "нет чтения" : entries)}");
+                }
+            }
+            finally
+            {
+                foreach (var service in result.Services) service.Dispose();
+            }
+        }
+        catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
+        {
+            lines.Add("Windows не успела завершить проверку GATT.");
+        }
+        catch (Exception ex) when (IsWindowsDeviceError(ex))
+        {
+            lines.Add("Windows не предоставила полное описание GATT.");
+        }
+        return lines.Count == 0 ? ["Доступных сервисов GATT нет."] : lines.ToArray();
+    }
+
+    private static async Task<BluetoothLEDevice?> OpenGattDeviceAsync(BluetoothDeviceEntry entry,
+        CancellationToken cancellation)
+    {
+        if (entry.LeId is { } id)
+            return await BluetoothLEDevice.FromIdAsync(id).AsTask(cancellation).ConfigureAwait(false);
+        if (entry.LeAddress is { } address)
+            return await BluetoothLEDevice.FromBluetoothAddressAsync(address).AsTask(cancellation).ConfigureAwait(false);
         return null;
     }
 

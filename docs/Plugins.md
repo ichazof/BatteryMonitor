@@ -4,9 +4,9 @@
 
 ## Каталог BatteryMonitor
 
-Каталог и JSON-файлы находятся в папке `plugins/` отдельной ветки `device-plugins`. Окно **«Плагины…» → «Каталог»** загружает `plugins/catalog.json` при открытии и по кнопке **«Обновить список»**. При недоступности GitHub открывается встроенная копия. [Файлы каталога на GitHub](https://github.com/ichazof/BatteryMonitor/tree/device-plugins/plugins)
+Каталог и JSON-файлы находятся в папке `plugins/` отдельной ветки `device-plugins`. Окно **«Плагины…» → «Каталог»** загружает `plugins/catalog.json` при открытии и по кнопке **«Обновить список»**. При недоступности GitHub показывается сохранённый список. Манифесты скачиваются при установке. [Файлы каталога на GitHub](https://github.com/ichazof/BatteryMonitor/tree/device-plugins/plugins)
 
-Добавьте в каталог запись с полями `id`, `name`, `description`, `file` и `included`. Поле `file` содержит имя JSON из той же папки. Для нового загружаемого плагина используйте `included: false`. Пометка «в комплекте» означает, что известный приложению провайдер уже включён в сборку. Для Keychron M5 и Razer Barracuda X манифест содержит `provider` вместо `hid`, `gatt` и `value` и ссылается на проверенный встроенный протокол.
+Добавьте в каталог запись с полями `id`, `name`, `description` и `file`. Поле `file` содержит имя JSON из той же папки. Для Keychron M5 и Razer Barracuda X манифест содержит `provider` вместо `hid`, `gatt` и `value`. Он активирует проверенный протокол после установки профиля.
 
 ## Публикация и установка
 

@@ -35,6 +35,13 @@ internal static partial class Diagnostics
         return report.ToString();
     }
 
+    internal static string DescribeHidInterface(HidDevice device)
+    {
+        string name = InterfaceId().Match(device.DevicePath).Value;
+        string sizes = $"{device.GetMaxInputReportLength()}/{device.GetMaxOutputReportLength()}/{device.GetMaxFeatureReportLength()}";
+        return $"{(name.Length == 0 ? "HID" : name)} · {DescribeUsages(device)} · {sizes}";
+    }
+
     private static string DescribeUsages(HidDevice device)
     {
         try

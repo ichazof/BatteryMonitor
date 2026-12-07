@@ -90,7 +90,7 @@ internal sealed class PluginDialog : Form
         add.Click += async (_, _) =>
         {
             if (available.SelectedItem is CatalogRow row)
-                await InstallAsync(token => PluginCatalog.GetPluginAsync(row.Entry, catalog.Online, token));
+                await InstallAsync(token => PluginCatalog.GetPluginAsync(row.Entry, token));
         };
         download.Click += async (_, _) =>
             await InstallAsync(token => DevicePluginStore.DownloadAsync(link.Text.Trim(), token));
@@ -155,7 +155,7 @@ internal sealed class PluginDialog : Form
             if (available.SelectedIndex < 0 && available.Items.Count > 0) available.SelectedIndex = 0;
         }
         finally { available.EndUpdate(); }
-        catalogStatus.Text = catalog.Online ? "Каталог GitHub" : "Встроенная копия каталога";
+        catalogStatus.Text = catalog.Online ? "Каталог GitHub" : "Сохранённый список. Для установки нужен доступ к GitHub.";
         UpdateActions();
     }
 
@@ -256,6 +256,6 @@ internal sealed class PluginDialog : Form
     private sealed record CatalogRow(CatalogEntry Entry, bool IsInstalled)
     {
         public override string ToString() =>
-            Entry.Name + (IsInstalled ? " · установлен" : Entry.Included ? " · в комплекте" : "");
+            Entry.Name + (IsInstalled ? " · установлен" : " · доступен");
     }
 }

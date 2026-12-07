@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 
 namespace BatteryMonitor;
 
-internal sealed record CatalogEntry(string Id, string Name, string Description, string File, bool Included);
+internal sealed record CatalogEntry(string Id, string Name, string Description, string File);
 internal sealed record PluginCatalogSnapshot(CatalogEntry[] Entries, bool Online);
 internal sealed record PluginCatalogFile(int SchemaVersion, CatalogEntry[] Plugins);
 
@@ -38,13 +38,11 @@ internal static partial class PluginCatalog
         }
     }
 
-    public static async Task<InstalledPlugin> GetPluginAsync(CatalogEntry entry, bool online, CancellationToken cancellation)
+    public static async Task<InstalledPlugin> GetPluginAsync(CatalogEntry entry, CancellationToken cancellation)
     {
         if (!IsManifestFile(entry.File)) throw new FormatException("Некорректное имя файла плагина.");
         var uri = new Uri(BaseUri, entry.File);
-        var plugin = online || !entry.Included
-            ? await DevicePluginStore.DownloadAsync(uri.AbsoluteUri, cancellation).ConfigureAwait(false)
-            : new InstalledPlugin(uri.AbsoluteUri, DevicePluginStore.ParseManifest(Embedded(entry.File)));
+        var plugin = await DevicePluginStore.DownloadAsync(uri.AbsoluteUri, cancellation).ConfigureAwait(false);
         if (!string.Equals(plugin.Manifest.Id, entry.Id, StringComparison.Ordinal))
             throw new FormatException("ID загруженного плагина отличается от записи каталога.");
         return plugin;

@@ -183,7 +183,7 @@ internal sealed class MonitorApplicationContext : ApplicationContext
     {
         var selected = snapshot.Devices.Where(status => !preferences.HiddenDevices.Contains(status.Id)).ToArray();
         tray.Update(selected);
-        widget.Publish(selected.Where(status => status.Reading is not null || status.KnownModel).Select(status =>
+        widget.Publish(selected.Where(status => status.Reading is not null).Select(status =>
             new WidgetDevice(status.Name, status.Reading?.Percent, status.Reading?.Charging)).ToArray());
     }
 

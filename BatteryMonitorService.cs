@@ -9,7 +9,8 @@ internal sealed record DeviceStatus(string Name, DeviceKind Kind, BatteryReading
     public string Details { get; init; } = "";
     public string Source { get; init; } = "";
     public bool Connected { get; init; } = true;
-    public bool KnownModel { get; init; }
+    public UsbDevice? Usb { get; init; }
+    public BluetoothDeviceEntry? Bluetooth { get; init; }
 }
 
 internal sealed record MonitorSnapshot(DeviceStatus[] Devices, string ScanMessage);
@@ -46,20 +47,32 @@ internal sealed class BatteryMonitorService(DeviceList deviceList, IBatteryProvi
         foreach (var usb in scan.Usb.OrderBy(device => device.Id, StringComparer.OrdinalIgnoreCase))
         {
             cancellation.ThrowIfCancellationRequested();
-            var provider = providers.FirstOrDefault(p => p.MatchesReceiver(usb.Vendor, usb.Product));
+            var receiver = providers.FirstOrDefault(p => p.MatchesReceiver(usb.Vendor, usb.Product));
+            var manifest = receiver?.PluginProtocol is { } protocol
+                ? installed.FirstOrDefault(plugin => plugin.Manifest.Provider == protocol)?.Manifest : null;
             HidDevice[] local = usb.Container is Guid container
                 ? hidByContainer[container].Where(d => d.VendorID == usb.Vendor && d.ProductID == usb.Product).ToArray() : [];
             var providerDevices = local;
-            if (providerDevices.Length == 0 && provider is not null &&
+            if (providerDevices.Length == 0 && manifest is not null &&
                 scan.Usb.Count(d => d.Vendor == usb.Vendor && d.Product == usb.Product) == 1)
             {
                 providerDevices = hid.Where(d => d.VendorID == usb.Vendor && d.ProductID == usb.Product &&
                     PnpInventory.GetHidContainer(d.DevicePath) is null).ToArray();
             }
 
-            var status = provider is null ? new DeviceStatus(usb.Name, DeviceKind.Generic, null) : ReadProvider(provider, providerDevices, null, installed);
-            if (provider is null || !represented.Add(provider.Name))
-                status = status with { Id = "usb:" + usb.Id.ToLowerInvariant() };
+            var result = manifest is not null && receiver is not null
+                ? ReadProvider(receiver, providerDevices, null, manifest)
+                : null;
+            // A shared receiver can be linked to different models. Use the model name only after a response.
+            bool identified = result?.Reading is not null;
+            var status = new DeviceStatus(identified ? result!.Name : usb.Name,
+                identified ? result!.Kind : DeviceKind.Generic, result?.Reading, result?.Error)
+            {
+                Id = identified && represented.Add(receiver!.Name) ? receiver.Name : "usb:" + usb.Id.ToLowerInvariant(),
+                Connection = receiver is null ? "USB" : "USB · 2,4 ГГц",
+                Source = identified ? result!.Source : "",
+                Usb = usb
+            };
 
             BatteryReading? standard = null;
             string? standardError = null;
@@ -79,9 +92,8 @@ internal sealed class BatteryMonitorService(DeviceList deviceList, IBatteryProvi
             var reading = status.Reading ?? standard ?? plugin.Reading;
             statuses.Add(status with
             {
-                Name = provider is null && plugin.Plugin is not null ? plugin.Plugin.Manifest.Name : status.Name,
-                Kind = plugin.Plugin?.Manifest.Kind ?? status.Kind,
-                Connection = provider is null ? "USB" : status.Connection,
+                Name = plugin.Reading is not null ? plugin.Plugin!.Manifest.Name : status.Name,
+                Kind = plugin.Reading is not null ? plugin.Plugin!.Manifest.Kind : status.Kind,
                 Details = $"{usb.Vendor:X4}:{usb.Product:X4}",
                 Reading = reading,
                 Error = reading is null ? plugin.Error ?? status.Error ?? standardError : null,
@@ -89,16 +101,6 @@ internal sealed class BatteryMonitorService(DeviceList deviceList, IBatteryProvi
             });
         }
 
-        // Keep the known model visible when its receiver is unplugged.
-        foreach (var provider in providers.Where(p => !represented.Contains(p.Name)))
-        {
-            cancellation.ThrowIfCancellationRequested();
-            var status = ReadProvider(provider, hid, null, installed);
-            statuses.Add(status with
-            {
-                Connected = status.Reading is not null || hid.Any(d => provider.MatchesReceiver(d.VendorID, d.ProductID))
-            });
-        }
         statuses.AddRange(await bluetooth.ConfigureAwait(false));
 
         string message = string.Join(" · ", new[] { scan.Error, hidError, pluginError }
@@ -109,9 +111,8 @@ internal sealed class BatteryMonitorService(DeviceList deviceList, IBatteryProvi
 
     public DeviceStatus[] Probe(CancellationToken cancellation = default, Action<string>? trace = null)
     {
-        var hid = ReadHid(out string? error);
-        return error is null ? ReadProviders(hid, cancellation, trace) :
-            providers.Select(provider => new DeviceStatus(provider.Name, provider.Kind, null, error)).ToArray();
+        var hid = ReadHid(out _);
+        return ReadProviders(hid, cancellation, trace);
     }
 
     private HidDevice[] ReadHid(out string? error)
@@ -131,29 +132,27 @@ internal sealed class BatteryMonitorService(DeviceList deviceList, IBatteryProvi
         foreach (var provider in providers)
         {
             cancellation.ThrowIfCancellationRequested();
-            statuses.Add(ReadProvider(provider, devices, trace));
+            if (devices.Any(device => provider.MatchesReceiver(device.VendorID, device.ProductID)))
+                statuses.Add(ReadProvider(provider, devices, trace));
         }
         return statuses.ToArray();
     }
 
     private static DeviceStatus ReadProvider(IBatteryProvider provider, HidDevice[] devices, Action<string>? trace,
-        InstalledPlugin[]? installed = null)
+        PluginManifest? manifest = null)
     {
         trace?.Invoke(provider.Name);
         try
         {
             var reading = provider.Read(devices, trace);
-            var manifest = provider.PluginProtocol is { } protocol
-                ? installed?.FirstOrDefault(plugin => plugin.Manifest.Provider == protocol)?.Manifest : null;
             return new(manifest?.Name ?? provider.Name, manifest?.Kind ?? provider.Kind, reading)
             {
-                Id = provider.Name, KnownModel = true,
-                Source = reading is null ? "" : manifest is null ? "Встроенный протокол" : "Плагин BatteryMonitor"
+                Source = reading is null ? "" : manifest is null ? "Проверка протокола" : "Плагин BatteryMonitor"
             };
         }
         catch (Exception ex) when (IsDeviceError(ex))
         {
-            return new(provider.Name, provider.Kind, null, ex.Message) { KnownModel = true };
+            return new(provider.Name, provider.Kind, null, ex.Message);
         }
     }
 
@@ -196,6 +195,7 @@ internal sealed class BatteryMonitorService(DeviceList deviceList, IBatteryProvi
             {
                 Id = device.Id,
                 Connected = device.Connected,
+                Bluetooth = device,
                 Connection = device.Le ? "Bluetooth LE" : "Bluetooth",
                 Source = device.WindowsReading is null ? "" : "Windows"
             };

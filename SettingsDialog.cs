@@ -82,15 +82,18 @@ internal sealed class SettingsDialog : Form
     private readonly CheckBox startup;
     private readonly ListView devices = new()
     {
-        View = View.Details, CheckBoxes = true, FullRowSelect = true,
+        View = View.Details, CheckBoxes = true, FullRowSelect = true, MultiSelect = false,
         Dock = DockStyle.Fill, AccessibleName = "Обнаруженные устройства"
     };
     private readonly Button scan = new() { Text = "Сканировать", AutoSize = true };
+    private readonly Button report = new() { Text = "Запросить поддержку…", AutoSize = true, Enabled = false };
     private readonly Label summary = new() { AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly HashSet<string> hidden;
     private string scanMessage = "";
     private bool rebuilding;
     private PluginDialog? openPlugins;
+    private DeviceSupportDialog? openReport;
+    private CancellationTokenSource? reportCancellation;
 
     public MonitorPreferences Preferences { get; private set; }
 
@@ -123,9 +126,9 @@ internal sealed class SettingsDialog : Form
         devices.Columns.Add("Источник", 150);
         devices.ItemChecked += (_, e) =>
         {
-            if (rebuilding || e.Item.Tag is not string id) return;
-            if (e.Item.Checked) hidden.Remove(id);
-            else hidden.Add(id);
+            if (rebuilding || e.Item.Tag is not DeviceStatus device) return;
+            if (e.Item.Checked) hidden.Remove(device.Id);
+            else hidden.Add(device.Id);
         };
 
         scan.Click += (_, _) => refresh();
@@ -137,7 +140,14 @@ internal sealed class SettingsDialog : Form
             try { dialog.ShowDialog(this); }
             finally { openPlugins = null; }
         };
-        FormClosing += (_, _) => openPlugins?.Close();
+        FormClosing += (_, _) =>
+        {
+            reportCancellation?.Cancel();
+            openReport?.Close();
+            openPlugins?.Close();
+        };
+        devices.SelectedIndexChanged += (_, _) => UpdateReportButton();
+        report.Click += (_, _) => ShowDeviceReport();
 
         var copyHid = new Button { Text = "Копировать HID-диагностику", AutoSize = true };
         copyHid.Click += async (_, _) =>
@@ -161,7 +171,7 @@ internal sealed class SettingsDialog : Form
             }
         };
         var actions = new FlowLayoutPanel { AutoSize = true, Dock = DockStyle.Fill };
-        actions.Controls.AddRange([scan, manage, copyHid]);
+        actions.Controls.AddRange([scan, manage, copyHid, report]);
         var save = new Button { Text = "Сохранить", AutoSize = true };
         var cancel = new Button { Text = "Отмена", AutoSize = true, DialogResult = DialogResult.Cancel };
         save.Click += (_, _) => Save();
@@ -191,7 +201,7 @@ internal sealed class SettingsDialog : Form
     public void ShowSnapshot(MonitorSnapshot snapshot)
     {
         scanMessage = snapshot.ScanMessage;
-        string? selected = devices.SelectedItems.Count == 0 ? null : devices.SelectedItems[0].Tag as string;
+        string? selected = SelectedDevice?.Id;
         rebuilding = true;
         devices.BeginUpdate();
         try
@@ -204,7 +214,7 @@ internal sealed class SettingsDialog : Form
                     : device.Connected ? "Нет данных" : "Отключено";
                 var item = new ListViewItem([device.Name, device.Connection, device.Details, value, device.Source])
                 {
-                    Tag = device.Id,
+                    Tag = device,
                     Checked = !hidden.Contains(device.Id),
                     ToolTipText = device.Error ?? ""
                 };
@@ -218,6 +228,7 @@ internal sealed class SettingsDialog : Form
             rebuilding = false;
         }
         devices.ShowItemToolTips = true;
+        UpdateReportButton();
         SetScanning(false);
     }
 
@@ -226,6 +237,47 @@ internal sealed class SettingsDialog : Form
         scan.Enabled = !scanning;
         summary.Text = scanning ? "Сканирование устройств…" : scanMessage.Length != 0 ? scanMessage :
             $"В списке {devices.Items.Count}. Отметьте устройства, заряд которых хотите видеть в трее.";
+    }
+
+    private DeviceStatus? SelectedDevice =>
+        devices.SelectedItems.Count == 0 ? null : devices.SelectedItems[0].Tag as DeviceStatus;
+
+    private void UpdateReportButton() =>
+        report.Enabled = reportCancellation is null && DeviceSupportReport.CanReport(SelectedDevice);
+
+    private async void ShowDeviceReport()
+    {
+        var device = SelectedDevice;
+        if (reportCancellation is not null || !DeviceSupportReport.CanReport(device)) return;
+
+        using var cancellation = new CancellationTokenSource();
+        reportCancellation = cancellation;
+        UpdateReportButton();
+        report.Text = "Собираю диагностику…";
+        try
+        {
+            var text = await Task.Run(() => DeviceSupportReport.BuildAsync(device!, cancellation.Token), cancellation.Token);
+            if (IsDisposed || cancellation.IsCancellationRequested) return;
+            using var dialog = new DeviceSupportDialog(device!.Name, text);
+            openReport = dialog;
+            try { dialog.ShowDialog(this); }
+            finally { openReport = null; }
+        }
+        catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
+        catch (Exception ex) when (BatteryMonitorService.IsDeviceError(ex))
+        {
+            if (!IsDisposed) MessageBox.Show(this, "Не удалось собрать диагностику выбранного устройства.",
+                "BatteryMonitor", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            reportCancellation = null;
+            if (!IsDisposed)
+            {
+                report.Text = "Запросить поддержку…";
+                UpdateReportButton();
+            }
+        }
     }
 
     private void Save()

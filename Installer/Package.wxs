@@ -25,7 +25,7 @@
             <RemoveFolder Id="RemoveInstallFolder" On="uninstall" />
             <RemoveFolder Id="RemoveEmptyApplicationDataFolder" Directory="ApplicationDataFolder" On="uninstall" />
             <Shortcut Id="BatteryMonitorShortcut" Name="BatteryMonitor" Directory="ProgramMenuFolder"
-                      Target="[#BatteryMonitorExe]" WorkingDirectory="INSTALLFOLDER" />
+                      Target="[#BatteryMonitorExe]" Arguments="--settings" WorkingDirectory="INSTALLFOLDER" />
           </Component>
         </Directory>
       </Directory>

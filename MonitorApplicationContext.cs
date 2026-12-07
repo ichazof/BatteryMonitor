@@ -12,6 +12,7 @@ internal sealed class MonitorApplicationContext : ApplicationContext
     private readonly CancellationTokenSource stop = new();
     private readonly TrayIndicatorService tray;
     private readonly RegisteredWaitHandle shutdownRegistration;
+    private readonly RegisteredWaitHandle settingsRegistration;
     private SettingsDialog? openSettings;
     private readonly WidgetPublisher widget = new();
     private MonitorSnapshot snapshot = new([], "Сканирование устройств…");
@@ -21,10 +22,15 @@ internal sealed class MonitorApplicationContext : ApplicationContext
     private bool exiting;
     private bool disposed;
     private bool updating;
+    private bool scanned;
+    private bool hasShownReadings;
+    private bool retryingEmpty;
+    private bool exitIfEmptyAfterSettings;
     private AppRelease? availableUpdate;
     private Version? lastNotifiedUpdate;
 
-    public MonitorApplicationContext(BatteryMonitorService monitor, EventWaitHandle shutdown)
+    public MonitorApplicationContext(BatteryMonitorService monitor, EventWaitHandle shutdown,
+        EventWaitHandle settings, EventWaitHandle settingsHandled, bool showSettings)
     {
         this.monitor = monitor;
         _ = dispatcher.Handle;
@@ -40,18 +46,29 @@ internal sealed class MonitorApplicationContext : ApplicationContext
         monitor.DevicesChanged += OnDevicesChanged;
         shutdownRegistration = ThreadPool.RegisterWaitForSingleObject(shutdown, (_, _) => PostExit(),
             null, Timeout.Infinite, executeOnlyOnce: true);
+        settingsRegistration = ThreadPool.RegisterWaitForSingleObject(settings, (_, _) =>
+            PostSettings(settingsHandled), null, Timeout.Infinite, executeOnlyOnce: false);
         updateTimer.Tick += (_, _) => CheckUpdates(manual: false);
-        updateTimer.Start();
-        dispatcher.BeginInvoke(() =>
-        {
-            RequestRefresh();
-            CheckUpdates(manual: false);
-        });
+        dispatcher.BeginInvoke(showSettings ? ShowSettings : RequestRefresh);
     }
 
     private void PostExit()
     {
         try { dispatcher.BeginInvoke(ExitThread); }
+        catch (InvalidOperationException) { }
+    }
+
+    private void PostSettings(EventWaitHandle handled)
+    {
+        try
+        {
+            dispatcher.BeginInvoke(() =>
+            {
+                if (exiting) return;
+                handled.Set();
+                ShowSettings();
+            });
+        }
         catch (InvalidOperationException) { }
     }
 
@@ -61,7 +78,7 @@ internal sealed class MonitorApplicationContext : ApplicationContext
         {
             dispatcher.BeginInvoke(() =>
             {
-                if (exiting) return;
+                if (exiting || retryingEmpty) return;
                 deviceTimer.Stop();
                 deviceTimer.Start();
             });
@@ -90,8 +107,9 @@ internal sealed class MonitorApplicationContext : ApplicationContext
             snapshot = await Task.Run(() => monitor.ScanAsync(cancellation), cancellation);
             if (!exiting)
             {
-                UpdateIndicators();
+                scanned = true;
                 openSettings?.ShowSnapshot(snapshot);
+                EvaluateReadings(UpdateIndicators());
             }
         }
         catch (OperationCanceledException) when (exiting) { }
@@ -101,13 +119,23 @@ internal sealed class MonitorApplicationContext : ApplicationContext
             openSettings?.SetScanning(false);
             if (exiting)
                 base.ExitThreadCore();
+            else if (retryingEmpty)
+            {
+                refreshPending = false;
+                deviceTimer.Stop();
+                pollTimer.Interval = 10_000;
+                pollTimer.Start();
+            }
             else if (refreshPending)
             {
                 refreshPending = false;
                 dispatcher.BeginInvoke(RequestRefresh);
             }
             else
+            {
+                pollTimer.Interval = preferences.IntervalSeconds * 1000;
                 pollTimer.Start();
+            }
         }
     }
 
@@ -166,25 +194,84 @@ internal sealed class MonitorApplicationContext : ApplicationContext
 
     private void ShowSettings()
     {
-        if (exiting || openSettings is not null) return;
-        using var dialog = new SettingsDialog(preferences, snapshot, monitor.Plugins, RequestRefresh, polling);
+        if (exiting) return;
+        if (openSettings is not null)
+        {
+            openSettings.Activate();
+            return;
+        }
+
+        using var dialog = new SettingsDialog(preferences, snapshot, monitor.Plugins, RequestRefresh, polling || !scanned);
         openSettings = dialog;
+        dialog.Shown += (_, _) =>
+        {
+            if (!scanned && !polling) RequestRefresh();
+        };
         DialogResult result;
         try { result = dialog.ShowDialog(); }
         finally { openSettings = null; }
-        if (exiting || result != DialogResult.OK) return;
-        preferences = dialog.Preferences;
-        pollTimer.Interval = preferences.IntervalSeconds * 1000;
-        UpdateIndicators();
-        RequestRefresh();
+        if (exiting) return;
+
+        if (result == DialogResult.OK)
+        {
+            preferences = dialog.Preferences;
+            pollTimer.Interval = preferences.IntervalSeconds * 1000;
+        }
+
+        exitIfEmptyAfterSettings = true;
+        bool hasReadings = UpdateIndicators();
+        if (polling) return;
+        if (!scanned)
+        {
+            RequestRefresh();
+            return;
+        }
+
+        EvaluateReadings(hasReadings);
+        if (!exiting && result == DialogResult.OK) RequestRefresh();
     }
 
-    private void UpdateIndicators()
+    private bool UpdateIndicators()
     {
-        var selected = snapshot.Devices.Where(status => !preferences.HiddenDevices.Contains(status.Id)).ToArray();
-        tray.Update(selected);
-        widget.Publish(selected.Where(status => status.Reading is not null).Select(status =>
-            new WidgetDevice(status.Name, status.Reading?.Percent, status.Reading?.Charging)).ToArray());
+        var visible = snapshot.Devices.Where(status =>
+            status.Reading is not null && !preferences.HiddenDevices.Contains(status.Id)).ToArray();
+        tray.Update(visible);
+        widget.Publish(visible.Select(status =>
+            new WidgetDevice(status.Name, status.Reading!.Percent, status.Reading.Charging)).ToArray());
+        return visible.Length != 0;
+    }
+
+    private void EvaluateReadings(bool hasReadings)
+    {
+        if (hasReadings)
+        {
+            hasShownReadings = true;
+            retryingEmpty = false;
+            if (!updateTimer.Enabled)
+            {
+                updateTimer.Start();
+                CheckUpdates(manual: false);
+            }
+        }
+        else if (openSettings is not null)
+        {
+            retryingEmpty = false;
+        }
+        else if (refreshPending && (exitIfEmptyAfterSettings || !hasShownReadings))
+        {
+            // A settings change or a new connection still needs to be scanned.
+            retryingEmpty = false;
+            return;
+        }
+        else if (exitIfEmptyAfterSettings || !hasShownReadings || retryingEmpty)
+        {
+            ExitThread();
+        }
+        else
+        {
+            retryingEmpty = true;
+        }
+        exitIfEmptyAfterSettings = false;
     }
 
     protected override void ExitThreadCore()
@@ -205,6 +292,7 @@ internal sealed class MonitorApplicationContext : ApplicationContext
         {
             disposed = true;
             shutdownRegistration.Unregister(null);
+            settingsRegistration.Unregister(null);
             monitor.DevicesChanged -= OnDevicesChanged;
             pollTimer.Dispose();
             deviceTimer.Dispose();

@@ -3,7 +3,7 @@
   <Fragment>
     <UIRef Id="WixUI_Common" />
     <CustomAction Id="LaunchBatteryMonitor" FileRef="BatteryMonitorExe"
-                  ExeCommand="" Execute="immediate" Return="asyncNoWait" />
+                  ExeCommand="--settings" Execute="immediate" Return="asyncNoWait" />
     <UI Id="BatteryMonitorSetup">
       <TextStyle Id="SetupFont" FaceName="Segoe UI" Size="9" />
       <TextStyle Id="SetupHeading" FaceName="Segoe UI" Size="14" Bold="yes" />

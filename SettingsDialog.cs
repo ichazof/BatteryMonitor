@@ -9,6 +9,7 @@ internal static class AppSettings
 {
     private const string RunKey = @"Software\Microsoft\Windows\CurrentVersion\Run";
     private const string AppName = "BatteryMonitor";
+    private static string StartupCommand => $"\"{Application.ExecutablePath}\" --background";
     private static readonly string SettingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), AppName, "settings.json");
 
@@ -38,7 +39,7 @@ internal static class AppSettings
     {
         using var key = Registry.CurrentUser.CreateSubKey(RunKey);
         if (enabled)
-            key.SetValue(AppName, $"\"{Application.ExecutablePath}\"");
+            key.SetValue(AppName, StartupCommand);
         else
             key.DeleteValue(AppName, throwOnMissingValue: false);
     }
@@ -49,23 +50,25 @@ internal static class AppSettings
         return string.Equals(installed?.GetValue("Executable") as string, executable, StringComparison.OrdinalIgnoreCase);
     }
 
-    public static void MigrateEnabledStartupToInstalledCopy()
+    public static void MigrateEnabledStartup()
     {
-        if (!IsInstalledCopy(Application.ExecutablePath)) return;
-
         using var run = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
         if (run?.GetValue(AppName) is string existing &&
-            !string.Equals(existing, $"\"{Application.ExecutablePath}\"", StringComparison.OrdinalIgnoreCase))
-            run.SetValue(AppName, $"\"{Application.ExecutablePath}\"");
+            !string.Equals(existing, StartupCommand, StringComparison.OrdinalIgnoreCase) &&
+            (IsInstalledCopy(Application.ExecutablePath) || IsStartupForThisCopy(existing)))
+            run.SetValue(AppName, StartupCommand);
     }
 
     public static void RemoveStartupForThisCopy()
     {
         using var key = Registry.CurrentUser.OpenSubKey(RunKey, writable: true);
-        if (string.Equals(key?.GetValue(AppName) as string, $"\"{Application.ExecutablePath}\"",
-            StringComparison.OrdinalIgnoreCase))
-            key!.DeleteValue(AppName, throwOnMissingValue: false);
+        if (key?.GetValue(AppName) is string existing && IsStartupForThisCopy(existing))
+            key.DeleteValue(AppName, throwOnMissingValue: false);
     }
+
+    private static bool IsStartupForThisCopy(string command) =>
+        string.Equals(command, StartupCommand, StringComparison.OrdinalIgnoreCase) ||
+        string.Equals(command, $"\"{Application.ExecutablePath}\"", StringComparison.OrdinalIgnoreCase);
 
     public static void Save(MonitorPreferences preferences)
     {
@@ -89,7 +92,9 @@ internal sealed class SettingsDialog : Form
     private readonly Button report = new() { Text = "Запросить поддержку…", AutoSize = true, Enabled = false };
     private readonly Label summary = new() { AutoSize = true, Anchor = AnchorStyles.Left };
     private readonly HashSet<string> hidden;
+    private DeviceStatus[] latestDevices = [];
     private string scanMessage = "";
+    private bool scanning;
     private bool rebuilding;
     private PluginDialog? openPlugins;
     private DeviceSupportDialog? openReport;
@@ -129,6 +134,7 @@ internal sealed class SettingsDialog : Form
             if (rebuilding || e.Item.Tag is not DeviceStatus device) return;
             if (e.Item.Checked) hidden.Remove(device.Id);
             else hidden.Add(device.Id);
+            UpdateSummary();
         };
 
         scan.Click += (_, _) => refresh();
@@ -200,6 +206,7 @@ internal sealed class SettingsDialog : Form
 
     public void ShowSnapshot(MonitorSnapshot snapshot)
     {
+        latestDevices = snapshot.Devices;
         scanMessage = snapshot.ScanMessage;
         string? selected = SelectedDevice?.Id;
         rebuilding = true;
@@ -234,9 +241,28 @@ internal sealed class SettingsDialog : Form
 
     public void SetScanning(bool scanning)
     {
+        this.scanning = scanning;
         scan.Enabled = !scanning;
-        summary.Text = scanning ? "Сканирование устройств…" : scanMessage.Length != 0 ? scanMessage :
-            $"В списке {devices.Items.Count}. Отметьте устройства, заряд которых хотите видеть в трее.";
+        UpdateSummary();
+    }
+
+    private void UpdateSummary()
+    {
+        if (scanning)
+        {
+            summary.Text = "Сканирование устройств…";
+            return;
+        }
+
+        var readings = latestDevices.Where(device => device.Reading is not null).ToArray();
+        string status = readings.Length == 0
+            ? "Заряд пока недоступен. Подключите устройство, повторите сканирование или установите его плагин."
+            : readings.All(device => hidden.Contains(device.Id))
+                ? "Отметьте хотя бы одно устройство с показаниями, чтобы видеть его заряд в трее."
+                : $"В списке {latestDevices.Length}. Отметьте устройства, заряд которых хотите видеть в трее.";
+        if (readings.All(device => hidden.Contains(device.Id)))
+            status += "\nБез устройств для трея BatteryMonitor завершится после закрытия настроек.";
+        summary.Text = scanMessage.Length == 0 ? status : $"{scanMessage}\n{status}";
     }
 
     private DeviceStatus? SelectedDevice =>

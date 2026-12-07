@@ -7,9 +7,7 @@ namespace BatteryMonitor;
 internal sealed class TrayIndicatorService : IDisposable
 {
     private const int LowBatteryThreshold = 20;
-    private readonly Icon idleIcon = Render(DeviceKind.Generic, null);
     private readonly ContextMenuStrip menu = new();
-    private readonly NotifyIcon fallback;
     private readonly ToolStripItem updateItem;
     private readonly Dictionary<string, Indicator> indicators = [];
     private readonly HashSet<string> notified = [];
@@ -22,13 +20,6 @@ internal sealed class TrayIndicatorService : IDisposable
         updateItem = menu.Items.Add("Проверить обновления…", null, (_, _) => updates());
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Выход", null, (_, _) => exit());
-        fallback = new NotifyIcon
-        {
-            Icon = idleIcon,
-            Text = "BatteryMonitor — ожидание показаний",
-            ContextMenuStrip = menu,
-            Visible = true
-        };
     }
 
     public void Update(IEnumerable<DeviceStatus> statuses)
@@ -57,9 +48,6 @@ internal sealed class TrayIndicatorService : IDisposable
             if (ShouldNotifyCharged(status.Id, reading))
                 indicator.NotifyCharged(status.Name);
         }
-
-        fallback.Text = "BatteryMonitor — нет показаний";
-        fallback.Visible = indicators.Count == 0;
     }
 
     public void SetUpdateMenu(string text, bool enabled)
@@ -70,8 +58,8 @@ internal sealed class TrayIndicatorService : IDisposable
 
     public void NotifyUpdate(Version version)
     {
-        var icon = indicators.Values.FirstOrDefault()?.NotificationIcon ?? fallback;
-        icon.ShowBalloonTip(4500, "BatteryMonitor", $"Доступна версия {version}. Установка — через меню значка в трее.",
+        var icon = indicators.Values.FirstOrDefault()?.NotificationIcon;
+        icon?.ShowBalloonTip(4500, "BatteryMonitor", $"Доступна версия {version}. Установка — через меню значка в трее.",
             ToolTipIcon.Info);
     }
 
@@ -94,8 +82,6 @@ internal sealed class TrayIndicatorService : IDisposable
     public void Dispose()
     {
         foreach (var indicator in indicators.Values) indicator.Dispose();
-        fallback.Dispose();
-        idleIcon.Dispose();
         menu.Dispose();
     }
 

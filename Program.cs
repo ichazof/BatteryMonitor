@@ -16,7 +16,10 @@ internal static class Program
         if (args is ["--installer-stop"]) return RunInstallerCommand(removeStartup: false);
         if (args is ["--installer-uninstall"]) return RunInstallerCommand(removeStartup: true);
 
-        if (args.Length != 0)
+        bool showSettings = args is [] or ["--settings"];
+        bool background = args is ["--background"];
+        bool diagnostic = !showSettings && !background;
+        if (diagnostic)
         {
             AttachConsole(uint.MaxValue);
             Console.OutputEncoding = System.Text.Encoding.UTF8;
@@ -24,7 +27,7 @@ internal static class Program
             if (args is ["--validate-plugin", var manifest]) return Diagnostics.ValidatePlugin(manifest);
             if (args is not (["--probe"] or ["--scan"]))
             {
-                Console.Error.WriteLine("BatteryMonitor [--list-hid | --scan | --probe | --validate-plugin path]");
+                Console.Error.WriteLine("BatteryMonitor [--settings | --background | --list-hid | --scan | --probe | --validate-plugin path]");
                 return 2;
             }
         }
@@ -32,20 +35,32 @@ internal static class Program
         using var instance = new Mutex(false, InstanceHandoff.MutexName);
         if (!InstanceHandoff.TryTakeMutex(instance, TimeSpan.Zero))
         {
-            if (args.Length != 0)
+            if (diagnostic)
             {
                 Console.Error.WriteLine("Закройте BatteryMonitor перед диагностикой.");
                 return 2;
             }
 
-            bool requested = InstanceHandoff.RequestShutdown();
-            if (!InstanceHandoff.TryTakeMutex(instance, requested ? TimeSpan.FromSeconds(10) : TimeSpan.Zero))
+            if (background) return 0;
+            var handoff = InstanceHandoff.RequestSettings(instance);
+            if (handoff == SettingsHandoff.Opened) return 0;
+            if (handoff == SettingsHandoff.Busy)
             {
-                MessageBox.Show(requested
-                    ? "Прежний BatteryMonitor ещё завершает работу. Запустите новую копию чуть позже."
-                    : "Запущенный BatteryMonitor не принял запрос завершения. Выберите «Выход» в его меню трея и снова запустите приложение.",
+                MessageBox.Show("BatteryMonitor занят. Попробуйте открыть настройки через несколько секунд.",
                     "BatteryMonitor", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return 2;
+            }
+
+            // Older versions only understand the shutdown request.
+            if (handoff == SettingsHandoff.Unsupported)
+            {
+                bool requested = InstanceHandoff.RequestShutdown();
+                if (!InstanceHandoff.TryTakeMutex(instance, requested ? TimeSpan.FromSeconds(10) : TimeSpan.Zero))
+                {
+                    MessageBox.Show("Прежний BatteryMonitor ещё работает. Выйдите из него через меню трея и откройте настройки снова.",
+                        "BatteryMonitor", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                    return 2;
+                }
             }
         }
 
@@ -55,12 +70,14 @@ internal static class Program
             if (args is ["--scan"]) return Diagnostics.Scan(monitor);
             if (args is ["--probe"]) return Diagnostics.Probe(monitor);
 
-            try { AppSettings.MigrateEnabledStartupToInstalledCopy(); }
+            try { AppSettings.MigrateEnabledStartup(); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException) { }
             using var shutdown = InstanceHandoff.CreateShutdownEvent();
+            using var settingsHandled = InstanceHandoff.CreateSettingsHandledEvent();
+            using var settings = InstanceHandoff.CreateSettingsEvent();
             ApplicationConfiguration.Initialize();
             _ = Task.Run(AppUpdateInstaller.CleanOldFiles);
-            using var context = new MonitorApplicationContext(monitor, shutdown);
+            using var context = new MonitorApplicationContext(monitor, shutdown, settings, settingsHandled, showSettings);
             Application.Run(context);
             return 0;
         }

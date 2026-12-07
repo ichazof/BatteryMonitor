@@ -89,7 +89,7 @@ internal static class AppUpdateInstaller
             }
             finally { instance.ReleaseMutex(); }
 
-            using var restarted = Launch(job.Executable);
+            using var restarted = Launch(job.Executable, "--background");
             if (backup is not null)
             {
                 if (restarted.WaitForExit(1500) && restarted.ExitCode != 0)
@@ -111,7 +111,7 @@ internal static class AppUpdateInstaller
             }
             if (canRestart && job is not null && File.Exists(job.Executable))
             {
-                try { using var restored = Launch(job.Executable); }
+                try { using var restored = Launch(job.Executable, "--background"); }
                 catch (Exception launchError) when (IsUpdateError(launchError)) { }
             }
             MessageBox.Show(message, "BatteryMonitor — обновление", MessageBoxButtons.OK, MessageBoxIcon.Warning);
